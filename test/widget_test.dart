@@ -11,6 +11,8 @@ void main() {
 
     expect(find.text('Court Mate'), findsOneWidget);
     expect(find.text('Queue'), findsOneWidget);
+    expect(find.text('Next Match'), findsOneWidget);
+    expect(find.text('Active Courts'), findsOneWidget);
     expect(find.text('Rest'), findsOneWidget);
     expect(find.text('Court 1'), findsOneWidget);
     expect(find.text('Auto fill'), findsOneWidget);

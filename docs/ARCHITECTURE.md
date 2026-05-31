@@ -55,9 +55,14 @@ lib/
 ## Current Features
 
 - `home` owns the root route and delegates to the active product surface.
-- `session` owns badminton operations: members, tiers, queue/rest state,
+- `session` owns badminton operations: members, tiers, next-queue/rest state,
   court assignments, manual drag-and-drop placement, automatic suggestions,
-  match records, and fairness summaries.
+  match records, and fairness summaries. The queue represents next-match
+  availability, so players on active courts can remain available for upcoming
+  draft matches. The operations dashboard separates next-match drafting from
+  active courts, and groups queue display by tier with current court/draft
+  labels. A dedicated next-match draft slot remains available when every
+  physical court is playing.
 - The current implementation uses Riverpod state in memory. Cloud persistence
   should be added behind feature repositories before introducing Firebase
   wiring into UI widgets.

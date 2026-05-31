@@ -4,9 +4,12 @@ class MatchmakingService {
   const MatchmakingService();
 
   MatchmakingResult generate(SessionState state) {
-    final targetCourts = state.courts
+    final availableCourts = state.courts
         .where((court) => court.status != CourtStatus.playing)
         .toList(growable: false);
+    final targetCourts = availableCourts.isEmpty
+        ? state.nextMatches
+        : availableCourts;
     final candidateIds = state.queueIds
         .where((id) => state.members[id]?.isActive ?? false)
         .toList(growable: false);

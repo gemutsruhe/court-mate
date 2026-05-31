@@ -135,7 +135,7 @@ class SessionController extends Notifier<SessionState> {
   }
 
   void moveToQueue(String memberId) {
-    final cleared = _removeMemberFromActiveAreas(state, memberId);
+    final cleared = _removeMemberFromPlanningAreas(state, memberId);
     state = cleared.copyWith(
       queueIds: _appendUnique(cleared.queueIds, memberId),
       restingIds: cleared.restingIds.where((id) => id != memberId).toList(),
@@ -144,7 +144,7 @@ class SessionController extends Notifier<SessionState> {
   }
 
   void moveToRest(String memberId) {
-    final cleared = _removeMemberFromActiveAreas(state, memberId);
+    final cleared = _removeMemberFromPlanningAreas(state, memberId);
     state = cleared.copyWith(
       queueIds: cleared.queueIds.where((id) => id != memberId).toList(),
       restingIds: _appendUnique(cleared.restingIds, memberId),
@@ -158,65 +158,72 @@ class SessionController extends Notifier<SessionState> {
     required TeamSide side,
     required int slotIndex,
   }) {
-    final baseState = _removeMemberFromActiveAreas(state, memberId);
-    final courtIndex = baseState.courts.indexWhere(
-      (court) => court.id == courtId,
-    );
-    if (courtIndex == -1) {
-      state = baseState.copyWith(lastMessage: 'Court not found.');
-      return;
-    }
-
-    final court = baseState.courts[courtIndex];
-    final displacedMemberId = court.playerAt(side, slotIndex);
-    final updatedCourt = court.placePlayer(
-      memberId: memberId,
-      side: side,
-      slotIndex: slotIndex,
-    );
-    final courts = [...baseState.courts];
-    courts[courtIndex] = updatedCourt;
-    final queueIds = displacedMemberId == null
-        ? baseState.queueIds
-        : _appendUnique(baseState.queueIds, displacedMemberId);
-
-    state = baseState.copyWith(
-      queueIds: queueIds,
-      courts: courts,
-      lastMessage:
-          '${_memberName(memberId)} assigned to Court ${court.number}.',
-    );
-  }
-
-  void clearCourt(String courtId) {
-    final courtIndex = state.courts.indexWhere((court) => court.id == courtId);
-    if (courtIndex == -1) {
+    final targetCourt = _assignmentById(state, courtId);
+    if (targetCourt == null) {
       state = state.copyWith(lastMessage: 'Court not found.');
       return;
     }
 
-    final court = state.courts[courtIndex];
-    final courts = [...state.courts];
-    courts[courtIndex] = CourtAssignment.empty(court.number);
+    final baseState = targetCourt.status == CourtStatus.playing
+        ? _removeMemberFromActiveAreas(state, memberId)
+        : _removeMemberFromPlanningAreas(state, memberId);
+    final target = _assignmentById(baseState, courtId);
+    if (target == null) {
+      state = baseState.copyWith(lastMessage: 'Court not found.');
+      return;
+    }
+    final displacedMemberId = target.playerAt(side, slotIndex);
+    final updatedAssignment = target.placePlayer(
+      memberId: memberId,
+      side: side,
+      slotIndex: slotIndex,
+    );
+    final queueIds = displacedMemberId == null
+        ? baseState.queueIds
+        : _appendUnique(baseState.queueIds, displacedMemberId);
+    final nextState = _replaceAssignment(baseState, updatedAssignment);
 
-    state = state.copyWith(
-      courts: courts,
-      queueIds: _appendAllUnique(state.queueIds, court.playerIds),
-      lastMessage: 'Court ${court.number} cleared.',
+    state = nextState.copyWith(
+      queueIds: queueIds,
+      lastMessage:
+          '${_memberName(memberId)} assigned to ${target.displayLabel}.',
+    );
+  }
+
+  void clearCourt(String courtId) {
+    final assignment = _assignmentById(state, courtId);
+    if (assignment == null) {
+      state = state.copyWith(lastMessage: 'Court not found.');
+      return;
+    }
+
+    final cleared = assignment.isNextMatch
+        ? CourtAssignment.nextMatch(assignment.number)
+        : CourtAssignment.empty(assignment.number);
+    final nextState = _replaceAssignment(state, cleared);
+    final returnedPlayerIds = _queueableReleasedPlayers(
+      playerIds: assignment.playerIds,
+      state: nextState,
+      releasedFromPlaying: assignment.status == CourtStatus.playing,
+    );
+
+    state = nextState.copyWith(
+      queueIds: _appendAllUnique(state.queueIds, returnedPlayerIds),
+      lastMessage: '${assignment.displayLabel} cleared.',
     );
   }
 
   void startCourt(String courtId) {
     final courtIndex = state.courts.indexWhere((court) => court.id == courtId);
     if (courtIndex == -1) {
-      state = state.copyWith(lastMessage: 'Court not found.');
+      _startNextMatch(courtId);
       return;
     }
 
     final court = state.courts[courtIndex];
     if (!court.isFull) {
       state = state.copyWith(
-        lastMessage: 'Court ${court.number} needs 4 players.',
+        lastMessage: '${court.displayLabel} needs 4 players.',
       );
       return;
     }
@@ -225,7 +232,58 @@ class SessionController extends Notifier<SessionState> {
     courts[courtIndex] = court.markPlaying();
     state = state.copyWith(
       courts: courts,
-      lastMessage: 'Court ${court.number} started.',
+      queueIds: _appendAllUnique(state.queueIds, court.playerIds),
+      lastMessage:
+          '${court.displayLabel} started. Players are in the next queue.',
+    );
+  }
+
+  void _startNextMatch(String nextMatchId) {
+    final nextMatchIndex = state.nextMatches.indexWhere(
+      (match) => match.id == nextMatchId,
+    );
+    if (nextMatchIndex == -1) {
+      state = state.copyWith(lastMessage: 'Court not found.');
+      return;
+    }
+
+    final nextMatch = state.nextMatches[nextMatchIndex];
+    if (!nextMatch.isFull) {
+      state = state.copyWith(
+        lastMessage: '${nextMatch.displayLabel} needs 4 players.',
+      );
+      return;
+    }
+
+    final openCourtIndex = state.courts.indexWhere(
+      (court) => court.status == CourtStatus.empty,
+    );
+    if (openCourtIndex == -1) {
+      state = state.copyWith(
+        lastMessage: 'No open court for ${nextMatch.displayLabel}.',
+      );
+      return;
+    }
+
+    final courts = [...state.courts];
+    final openCourt = courts[openCourtIndex];
+    courts[openCourtIndex] = CourtAssignment(
+      id: openCourt.id,
+      number: openCourt.number,
+      teamA: nextMatch.teamA,
+      teamB: nextMatch.teamB,
+      status: CourtStatus.playing,
+      creationMode: nextMatch.creationMode,
+      note: nextMatch.note,
+    );
+    final nextMatches = [...state.nextMatches];
+    nextMatches[nextMatchIndex] = CourtAssignment.nextMatch(nextMatch.number);
+    state = state.copyWith(
+      courts: courts,
+      nextMatches: nextMatches,
+      queueIds: _appendAllUnique(state.queueIds, nextMatch.playerIds),
+      lastMessage:
+          '${nextMatch.displayLabel} started on ${openCourt.displayLabel}.',
     );
   }
 
@@ -258,15 +316,23 @@ class SessionController extends Notifier<SessionState> {
     );
     final courts = [...state.courts];
     courts[courtIndex] = CourtAssignment.empty(court.number);
+    final playingPlayerIds = _playingPlayerIds(state.courts);
     final waitCounts = _incrementWaitCounts(
-      queueIds: state.queueIds,
+      queueIds: state.queueIds.where(
+        (memberId) => !playingPlayerIds.contains(memberId),
+      ),
       previousWaitCounts: state.waitCounts,
+    );
+    final returnedPlayerIds = _queueableReleasedPlayers(
+      playerIds: record.playerIds,
+      state: state.copyWith(courts: courts),
+      releasedFromPlaying: true,
     );
 
     state = state.copyWith(
       courts: courts,
       completedMatches: [...state.completedMatches, record],
-      queueIds: _appendAllUnique(state.queueIds, record.playerIds),
+      queueIds: _appendAllUnique(state.queueIds, returnedPlayerIds),
       waitCounts: {
         ...waitCounts,
         for (final playerId in record.playerIds) playerId: 0,
@@ -278,20 +344,13 @@ class SessionController extends Notifier<SessionState> {
   void autoSuggest() {
     final clearedState = _clearDraftCourts(state);
     final result = _matchmakingService.generate(clearedState);
-    final proposalByCourtId = {
-      for (final proposal in result.proposals) proposal.id: proposal,
-    };
-    final courts = [
-      for (final court in clearedState.courts)
-        if (proposalByCourtId.containsKey(court.id))
-          proposalByCourtId[court.id]!
-        else
-          court,
-    ];
+    var nextState = clearedState;
+    for (final proposal in result.proposals) {
+      nextState = _replaceAssignment(nextState, proposal);
+    }
 
-    state = clearedState.copyWith(
-      courts: courts,
-      queueIds: clearedState.queueIds
+    state = nextState.copyWith(
+      queueIds: nextState.queueIds
           .where((id) => !result.usedPlayerIds.contains(id))
           .toList(),
       lastMessage: result.message,
@@ -315,10 +374,36 @@ class SessionController extends Notifier<SessionState> {
         courts.add(CourtAssignment.empty(court.number));
       }
     }
+    final nextMatches = <CourtAssignment>[];
+    for (final match in source.nextMatches) {
+      returnedPlayerIds.addAll(match.playerIds);
+      nextMatches.add(CourtAssignment.nextMatch(match.number));
+    }
 
     return source.copyWith(
       courts: courts,
+      nextMatches: nextMatches,
       queueIds: _appendAllUnique(source.queueIds, returnedPlayerIds),
+    );
+  }
+
+  SessionState _removeMemberFromPlanningAreas(
+    SessionState source,
+    String memberId,
+  ) {
+    return source.copyWith(
+      queueIds: source.queueIds.where((id) => id != memberId).toList(),
+      restingIds: source.restingIds.where((id) => id != memberId).toList(),
+      courts: [
+        for (final court in source.courts)
+          if (court.status == CourtStatus.playing)
+            court
+          else
+            court.removePlayer(memberId),
+      ],
+      nextMatches: [
+        for (final match in source.nextMatches) match.removePlayer(memberId),
+      ],
     );
   }
 
@@ -330,11 +415,77 @@ class SessionController extends Notifier<SessionState> {
       queueIds: source.queueIds.where((id) => id != memberId).toList(),
       restingIds: source.restingIds.where((id) => id != memberId).toList(),
       courts: [for (final court in source.courts) court.removePlayer(memberId)],
+      nextMatches: [
+        for (final match in source.nextMatches) match.removePlayer(memberId),
+      ],
+    );
+  }
+
+  Set<String> _playingPlayerIds(List<CourtAssignment> courts) {
+    return courts
+        .where((court) => court.status == CourtStatus.playing)
+        .expand((court) => court.playerIds)
+        .toSet();
+  }
+
+  Iterable<String> _queueableReleasedPlayers({
+    required Iterable<String> playerIds,
+    required SessionState state,
+    required bool releasedFromPlaying,
+  }) {
+    final reservedPlayerIds = [...state.courts, ...state.nextMatches]
+        .where((court) => court.status != CourtStatus.empty)
+        .expand((court) => court.playerIds)
+        .toSet();
+
+    return playerIds.where((memberId) {
+      if (state.restingIds.contains(memberId)) {
+        return false;
+      }
+      if (releasedFromPlaying && reservedPlayerIds.contains(memberId)) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  CourtAssignment? _assignmentById(SessionState source, String assignmentId) {
+    for (final court in source.courts) {
+      if (court.id == assignmentId) {
+        return court;
+      }
+    }
+    for (final match in source.nextMatches) {
+      if (match.id == assignmentId) {
+        return match;
+      }
+    }
+    return null;
+  }
+
+  SessionState _replaceAssignment(
+    SessionState source,
+    CourtAssignment assignment,
+  ) {
+    if (assignment.isNextMatch) {
+      return source.copyWith(
+        nextMatches: [
+          for (final match in source.nextMatches)
+            if (match.id == assignment.id) assignment else match,
+        ],
+      );
+    }
+
+    return source.copyWith(
+      courts: [
+        for (final court in source.courts)
+          if (court.id == assignment.id) assignment else court,
+      ],
     );
   }
 
   Map<String, int> _incrementWaitCounts({
-    required List<String> queueIds,
+    required Iterable<String> queueIds,
     required Map<String, int> previousWaitCounts,
   }) {
     final waitCounts = {...previousWaitCounts};

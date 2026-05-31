@@ -69,6 +69,94 @@ void main() {
       expect(state.courts.first.status, CourtStatus.draft);
     });
 
+    test('returns started court players to the next queue', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(sessionControllerProvider.notifier);
+      const playerIds = ['member_1', 'member_2', 'member_3', 'member_4'];
+
+      _assignDoublesCourt(controller, 'court_1', playerIds);
+      controller.startCourt('court_1');
+      final state = container.read(sessionControllerProvider);
+
+      expect(state.courts.first.status, CourtStatus.playing);
+      expect(state.queueIds, containsAll(playerIds));
+      expect(state.locationLabelFor(playerIds.first), 'Court 1');
+    });
+
+    test('drafts current court players for the next available court', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(sessionControllerProvider.notifier);
+      const playerIds = ['member_1', 'member_2', 'member_3', 'member_4'];
+
+      _assignDoublesCourt(controller, 'court_1', playerIds);
+      controller.startCourt('court_1');
+      for (final memberId in ['member_5', 'member_6', 'member_7', 'member_8']) {
+        controller.moveToRest(memberId);
+      }
+      controller.autoSuggest();
+      var state = container.read(sessionControllerProvider);
+
+      expect(state.courts.first.status, CourtStatus.playing);
+      expect(state.courts.first.playerIds, containsAll(playerIds));
+      expect(state.courts[1].status, CourtStatus.draft);
+      expect(state.courts[1].playerIds, containsAll(playerIds));
+      expect(state.locationLabelFor(playerIds.first), 'Court 1 / Draft 2');
+
+      controller.completeCourt('court_1');
+      state = container.read(sessionControllerProvider);
+
+      expect(state.completedMatches, hasLength(1));
+      expect(state.courts.first.status, CourtStatus.empty);
+      expect(state.courts[1].status, CourtStatus.draft);
+      for (final memberId in playerIds) {
+        expect(state.queueIds, isNot(contains(memberId)));
+      }
+    });
+
+    test('drafts a next match when every court is playing', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(sessionControllerProvider.notifier);
+
+      _assignDoublesCourt(controller, 'court_1', const [
+        'member_1',
+        'member_2',
+        'member_3',
+        'member_4',
+      ]);
+      controller.startCourt('court_1');
+      _assignDoublesCourt(controller, 'court_2', const [
+        'member_5',
+        'member_6',
+        'member_7',
+        'member_8',
+      ]);
+      controller.startCourt('court_2');
+      controller.autoSuggest();
+      var state = container.read(sessionControllerProvider);
+      final nextMatch = state.nextMatches.single;
+      final nextMatchPlayerId = nextMatch.playerIds.first;
+
+      expect(
+        state.courts.every((court) => court.status == CourtStatus.playing),
+        isTrue,
+      );
+      expect(nextMatch.status, CourtStatus.draft);
+      expect(nextMatch.isFull, isTrue);
+      expect(state.locationLabelFor(nextMatchPlayerId), contains('Next Match'));
+
+      controller.completeCourt('court_1');
+      controller.startCourt(nextMatch.id);
+      state = container.read(sessionControllerProvider);
+
+      expect(state.completedMatches, hasLength(1));
+      expect(state.courts.first.status, CourtStatus.playing);
+      expect(state.courts.first.playerIds, containsAll(nextMatch.playerIds));
+      expect(state.nextMatches.single.hasPlayers, isFalse);
+    });
+
     test('records a completed playing court and returns players to queue', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -112,6 +200,37 @@ void main() {
       expect(state.lastMessage, 'Move members before deleting this tier.');
     });
   });
+}
+
+void _assignDoublesCourt(
+  SessionController controller,
+  String courtId,
+  List<String> playerIds,
+) {
+  controller.assignToCourt(
+    memberId: playerIds[0],
+    courtId: courtId,
+    side: TeamSide.a,
+    slotIndex: 0,
+  );
+  controller.assignToCourt(
+    memberId: playerIds[1],
+    courtId: courtId,
+    side: TeamSide.a,
+    slotIndex: 1,
+  );
+  controller.assignToCourt(
+    memberId: playerIds[2],
+    courtId: courtId,
+    side: TeamSide.b,
+    slotIndex: 0,
+  );
+  controller.assignToCourt(
+    memberId: playerIds[3],
+    courtId: courtId,
+    side: TeamSide.b,
+    slotIndex: 1,
+  );
 }
 
 List<String> _tierIds(List<String?> playerIds, SessionState state) {

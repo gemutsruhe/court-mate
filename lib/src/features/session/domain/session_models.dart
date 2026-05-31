@@ -122,6 +122,15 @@ class CourtAssignment {
     );
   }
 
+  factory CourtAssignment.nextMatch(int number) {
+    return CourtAssignment(
+      id: 'next_match_$number',
+      number: number,
+      teamA: const [null, null],
+      teamB: const [null, null],
+    );
+  }
+
   final String id;
   final int number;
   final List<String?> teamA;
@@ -129,6 +138,17 @@ class CourtAssignment {
   final CourtStatus status;
   final MatchCreationMode creationMode;
   final String? note;
+
+  bool get isNextMatch {
+    return id.startsWith('next_match_');
+  }
+
+  String get displayLabel {
+    if (isNextMatch) {
+      return number == 1 ? 'Next Match' : 'Next Match $number';
+    }
+    return 'Court $number';
+  }
 
   bool get isFull {
     return !teamA.contains(null) && !teamB.contains(null);
@@ -257,6 +277,7 @@ class SessionState {
     required this.queueIds,
     required this.restingIds,
     required this.courts,
+    required this.nextMatches,
     required this.completedMatches,
     required this.waitCounts,
     this.lastMessage,
@@ -329,6 +350,7 @@ class SessionState {
       queueIds: [for (final member in members) member.id],
       restingIds: const [],
       courts: [CourtAssignment.empty(1), CourtAssignment.empty(2)],
+      nextMatches: [CourtAssignment.nextMatch(1)],
       completedMatches: const [],
       waitCounts: const {},
     );
@@ -341,6 +363,7 @@ class SessionState {
   final List<String> queueIds;
   final List<String> restingIds;
   final List<CourtAssignment> courts;
+  final List<CourtAssignment> nextMatches;
   final List<MatchRecord> completedMatches;
   final Map<String, int> waitCounts;
   final String? lastMessage;
@@ -373,15 +396,45 @@ class SessionState {
   }
 
   String locationLabelFor(String memberId) {
+    final playingCourt = courts.where(
+      (court) =>
+          court.status == CourtStatus.playing && court.containsPlayer(memberId),
+    );
+    final draftCourt = courts.where(
+      (court) =>
+          court.status == CourtStatus.draft && court.containsPlayer(memberId),
+    );
+    final nextMatch = nextMatches.where(
+      (match) => match.containsPlayer(memberId),
+    );
+
+    if (playingCourt.isNotEmpty) {
+      final currentLabel = 'Court ${playingCourt.first.number}';
+      if (nextMatch.isNotEmpty) {
+        return '$currentLabel / ${nextMatch.first.displayLabel}';
+      }
+      if (draftCourt.isNotEmpty) {
+        return '$currentLabel / Draft ${draftCourt.first.number}';
+      }
+      if (queueIds.contains(memberId)) {
+        return currentLabel;
+      }
+      if (restingIds.contains(memberId)) {
+        return '$currentLabel / Rest';
+      }
+      return currentLabel;
+    }
+    if (draftCourt.isNotEmpty) {
+      return 'Draft ${draftCourt.first.number}';
+    }
+    if (nextMatch.isNotEmpty) {
+      return nextMatch.first.displayLabel;
+    }
     if (queueIds.contains(memberId)) {
       return 'Queue';
     }
     if (restingIds.contains(memberId)) {
       return 'Rest';
-    }
-    final court = courts.where((court) => court.containsPlayer(memberId));
-    if (court.isNotEmpty) {
-      return 'Court ${court.first.number}';
     }
     return 'Away';
   }
@@ -394,6 +447,7 @@ class SessionState {
     List<String>? queueIds,
     List<String>? restingIds,
     List<CourtAssignment>? courts,
+    List<CourtAssignment>? nextMatches,
     List<MatchRecord>? completedMatches,
     Map<String, int>? waitCounts,
     String? lastMessage,
@@ -407,6 +461,7 @@ class SessionState {
       queueIds: List.unmodifiable(queueIds ?? this.queueIds),
       restingIds: List.unmodifiable(restingIds ?? this.restingIds),
       courts: List.unmodifiable(courts ?? this.courts),
+      nextMatches: List.unmodifiable(nextMatches ?? this.nextMatches),
       completedMatches: List.unmodifiable(
         completedMatches ?? this.completedMatches,
       ),

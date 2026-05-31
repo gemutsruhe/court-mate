@@ -6,11 +6,16 @@ navigation.
 
 ## Current App
 
-- Manage a live queue, rest list, and active courts.
+- Manage a tier-grouped next-match queue, rest list, active courts, and draft
+  match space.
 - Maintain members by gender and customizable tier order.
 - Drag players between queue, rest, and doubles court slots.
-- Generate automatic match suggestions based on waiting fairness, tier balance,
-  gender pairing format, and repeated partner/opponent history.
+- Prepare a waiting next match even when every physical court is currently
+  playing.
+- Generate automatic match suggestions, including players on active courts, based
+  on waiting fairness, tier balance, gender pairing format, and repeated
+  partner/opponent history.
+- Show each queued player's current court or draft assignment beside their tier.
 - Manually edit suggested matches before starting or completing them.
 - Track completed match pairings without scores or win/loss records.
 - View lightweight fairness metrics for completed matches.

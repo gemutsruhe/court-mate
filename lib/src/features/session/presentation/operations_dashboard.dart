@@ -36,7 +36,7 @@ class OperationsDashboard extends ConsumerWidget {
               width: isWide ? 340 : double.infinity,
               child: _SidePanel(state: state, controller: controller),
             );
-            final courtPanel = _CourtPanel(
+            final operationsPanel = _OperationsPanel(
               state: state,
               controller: controller,
             );
@@ -74,7 +74,7 @@ class OperationsDashboard extends ConsumerWidget {
                       children: [
                         sidePanel,
                         const SizedBox(width: 20),
-                        Expanded(child: courtPanel),
+                        Expanded(child: operationsPanel),
                       ],
                     )
                   else
@@ -83,7 +83,7 @@ class OperationsDashboard extends ConsumerWidget {
                       children: [
                         sidePanel,
                         const SizedBox(height: 20),
-                        courtPanel,
+                        operationsPanel,
                       ],
                     ),
                 ],
@@ -180,14 +180,7 @@ class _SidePanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _DropSection(
-          title: 'Queue',
-          subtitle: 'Drag here for the next available match.',
-          emptyText: 'No queued players',
-          memberIds: state.queueIds,
-          state: state,
-          onAccept: controller.moveToQueue,
-        ),
+        _QueueSection(state: state, controller: controller),
         const SizedBox(height: 16),
         _DropSection(
           title: 'Rest',
@@ -204,6 +197,140 @@ class _SidePanel extends StatelessWidget {
         const SizedBox(height: 16),
         _MemberDirectory(state: state),
       ],
+    );
+  }
+}
+
+class _QueueSection extends StatelessWidget {
+  const _QueueSection({required this.state, required this.controller});
+
+  final SessionState state;
+  final SessionController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final tiers = [...state.tiers]..sort((a, b) => a.rank.compareTo(b.rank));
+
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) => controller.moveToQueue(details.data),
+      builder: (context, candidateData, rejectedData) {
+        final isHovering = candidateData.isNotEmpty;
+        return Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 168),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isHovering
+                ? colorScheme.primaryContainer
+                : colorScheme.surfaceContainerHighest,
+            border: Border.all(
+              color: isHovering
+                  ? colorScheme.primary
+                  : colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Queue',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  _StatusPill(label: '${state.queueIds.length} ready'),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Next-match queue by tier',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              if (state.queueIds.isEmpty)
+                const Text('No queued players')
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final tier in tiers)
+                      _TierQueueGroup(
+                        tier: tier,
+                        memberIds: state.queueIds
+                            .where(
+                              (memberId) =>
+                                  state.members[memberId]?.tierId == tier.id,
+                            )
+                            .toList(growable: false),
+                        state: state,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TierQueueGroup extends StatelessWidget {
+  const _TierQueueGroup({
+    required this.tier,
+    required this.memberIds,
+    required this.state,
+  });
+
+  final TierDefinition tier;
+  final List<String> memberIds;
+  final SessionState state;
+
+  @override
+  Widget build(BuildContext context) {
+    if (memberIds.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tier.name,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+              Text(
+                '${memberIds.length}',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final memberId in memberIds)
+                if (state.members[memberId] != null)
+                  _PlayerChip(
+                    member: state.members[memberId]!,
+                    tierLabel: state.tierLabelFor(state.members[memberId]!),
+                    locationLabel: state.locationLabelFor(memberId),
+                  ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -282,26 +409,94 @@ class _DropSection extends StatelessWidget {
   }
 }
 
-class _CourtPanel extends StatelessWidget {
-  const _CourtPanel({required this.state, required this.controller});
+class _OperationsPanel extends StatelessWidget {
+  const _OperationsPanel({required this.state, required this.controller});
 
   final SessionState state;
   final SessionController controller;
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 16,
-      runSpacing: 16,
+    final availableCourts = state.courts
+        .where((court) => court.status != CourtStatus.playing)
+        .toList(growable: false);
+    final hasWaitingMatch = state.nextMatches.any((match) => match.hasPlayers);
+    final nextMatchCourts = hasWaitingMatch || availableCourts.isEmpty
+        ? state.nextMatches
+        : availableCourts;
+    final activeCourts = state.courts
+        .where((court) => court.status == CourtStatus.playing)
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final court in state.courts)
-          SizedBox(
-            width: 360,
-            child: _CourtCard(
-              state: state,
-              court: court,
-              controller: controller,
+        _CourtSection(
+          title: 'Next Match',
+          emptyText: 'No court available for drafting.',
+          courts: nextMatchCourts,
+          state: state,
+          controller: controller,
+        ),
+        const SizedBox(height: 24),
+        _CourtSection(
+          title: 'Active Courts',
+          emptyText: 'No active courts.',
+          courts: activeCourts,
+          state: state,
+          controller: controller,
+        ),
+      ],
+    );
+  }
+}
+
+class _CourtSection extends StatelessWidget {
+  const _CourtSection({
+    required this.title,
+    required this.emptyText,
+    required this.courts,
+    required this.state,
+    required this.controller,
+  });
+
+  final String title;
+  final String emptyText;
+  final List<CourtAssignment> courts;
+  final SessionState state;
+  final SessionController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
             ),
+            _StatusPill(label: '${courts.length} courts'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (courts.isEmpty)
+          Text(emptyText, style: Theme.of(context).textTheme.bodyMedium)
+        else
+          Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: [
+              for (final court in courts)
+                SizedBox(
+                  width: 360,
+                  child: _CourtCard(
+                    state: state,
+                    court: court,
+                    controller: controller,
+                  ),
+                ),
+            ],
           ),
       ],
     );
@@ -323,6 +518,12 @@ class _CourtCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isPlaying = court.status == CourtStatus.playing;
+    final hasOpenCourt = state.courts.any(
+      (court) => court.status == CourtStatus.empty,
+    );
+    final canStart =
+        !isPlaying && court.isFull && (!court.isNextMatch || hasOpenCourt);
+    final canComplete = isPlaying && court.isFull;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -345,7 +546,7 @@ class _CourtCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Court ${court.number}',
+                  court.displayLabel,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
@@ -381,7 +582,9 @@ class _CourtCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.play_arrow),
                   label: const Text('Start'),
-                  onPressed: () => controller.startCourt(court.id),
+                  onPressed: canStart
+                      ? () => controller.startCourt(court.id)
+                      : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -389,7 +592,9 @@ class _CourtCard extends StatelessWidget {
                 child: FilledButton.icon(
                   icon: const Icon(Icons.check),
                   label: const Text('Done'),
-                  onPressed: () => controller.completeCourt(court.id),
+                  onPressed: canComplete
+                      ? () => controller.completeCourt(court.id)
+                      : null,
                 ),
               ),
               IconButton(
@@ -509,7 +714,7 @@ class _CourtSlot extends StatelessWidget {
               : _PlayerChip(
                   member: member,
                   tierLabel: state.tierLabelFor(member),
-                  locationLabel: 'Court ${court.number}',
+                  locationLabel: state.locationLabelFor(member.id),
                 ),
         );
       },
