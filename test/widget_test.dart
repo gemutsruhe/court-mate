@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('shows the home screen at the root route', (tester) async {
+  testWidgets('shows the operations dashboard at the root route', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: CourtMateApp()));
     await tester.pumpAndSettle();
 
     expect(find.text('Court Mate'), findsOneWidget);
-    expect(find.text('Ready for your next match'), findsOneWidget);
-    expect(find.textContaining('feature-first structure'), findsOneWidget);
+    expect(find.text('Queue'), findsOneWidget);
+    expect(find.text('Rest'), findsOneWidget);
+    expect(find.text('Court 1'), findsOneWidget);
+    expect(find.text('Auto fill'), findsOneWidget);
   });
 }

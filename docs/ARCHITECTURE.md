@@ -25,6 +25,13 @@ lib/
       home/
         presentation/
           home_screen.dart
+      session/
+        domain/
+          matchmaking_service.dart
+          session_models.dart
+        presentation/
+          operations_dashboard.dart
+          session_controller.dart
     shared/
 ```
 
@@ -44,6 +51,16 @@ lib/
   through widget trees.
 - Keep generated/provider code out of the project until a real feature needs
   code generation.
+
+## Current Features
+
+- `home` owns the root route and delegates to the active product surface.
+- `session` owns badminton operations: members, tiers, queue/rest state,
+  court assignments, manual drag-and-drop placement, automatic suggestions,
+  match records, and fairness summaries.
+- The current implementation uses Riverpod state in memory. Cloud persistence
+  should be added behind feature repositories before introducing Firebase
+  wiring into UI widgets.
 
 ## Navigation
 

@@ -1,7 +1,19 @@
 # Court Mate
 
-Court Mate is a Flutter app scaffolded with a feature-first structure, Riverpod
-for state/dependency wiring, and GoRouter for navigation.
+Court Mate is a Flutter app for managing badminton club match flow. It uses a
+feature-first structure, Riverpod for state/dependency wiring, and GoRouter for
+navigation.
+
+## Current App
+
+- Manage a live queue, rest list, and active courts.
+- Maintain members by gender and customizable tier order.
+- Drag players between queue, rest, and doubles court slots.
+- Generate automatic match suggestions based on waiting fairness, tier balance,
+  gender pairing format, and repeated partner/opponent history.
+- Manually edit suggested matches before starting or completing them.
+- Track completed match pairings without scores or win/loss records.
+- View lightweight fairness metrics for completed matches.
 
 ## Getting Started
 
