@@ -114,13 +114,9 @@ class MatchmakingService {
   }
 
   int _memberSelectionScore(String memberId, SessionState state) {
-    final games = state.completedMatches
-        .where((match) => match.playerIds.contains(memberId))
-        .length;
-    final waits = state.waitCounts[memberId] ?? 0;
     final recentPenalty = _recentMatchPenalty(memberId, state);
 
-    return (games * 18) - (waits * 24) + recentPenalty;
+    return state.fairnessPriorityScoreFor(memberId) + recentPenalty;
   }
 
   int _recentMatchPenalty(String memberId, SessionState state) {

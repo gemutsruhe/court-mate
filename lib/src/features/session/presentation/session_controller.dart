@@ -30,6 +30,7 @@ class SessionController extends Notifier<SessionState> {
       name: trimmedName,
       gender: gender,
       tierId: tierId,
+      joinedAtStartedMatchCount: state.startedMatchCount,
     );
     state = state.copyWith(
       members: {...state.members, member.id: member},
@@ -221,6 +222,12 @@ class SessionController extends Notifier<SessionState> {
     }
 
     final court = state.courts[courtIndex];
+    if (court.status == CourtStatus.playing) {
+      state = state.copyWith(
+        lastMessage: '${court.displayLabel} is already playing.',
+      );
+      return;
+    }
     if (!court.isFull) {
       state = state.copyWith(
         lastMessage: '${court.displayLabel} needs 4 players.',
@@ -231,8 +238,13 @@ class SessionController extends Notifier<SessionState> {
     final courts = [...state.courts];
     courts[courtIndex] = court.markPlaying();
     state = state.copyWith(
+      startedMatchCount: state.startedMatchCount + 1,
       courts: courts,
       queueIds: _appendAllUnique(state.queueIds, court.playerIds),
+      gameEntryCounts: _incrementGameEntryCounts(
+        state.gameEntryCounts,
+        court.playerIds,
+      ),
       lastMessage:
           '${court.displayLabel} started. Players are in the next queue.',
     );
@@ -279,9 +291,14 @@ class SessionController extends Notifier<SessionState> {
     final nextMatches = [...state.nextMatches];
     nextMatches[nextMatchIndex] = CourtAssignment.nextMatch(nextMatch.number);
     state = state.copyWith(
+      startedMatchCount: state.startedMatchCount + 1,
       courts: courts,
       nextMatches: nextMatches,
       queueIds: _appendAllUnique(state.queueIds, nextMatch.playerIds),
+      gameEntryCounts: _incrementGameEntryCounts(
+        state.gameEntryCounts,
+        nextMatch.playerIds,
+      ),
       lastMessage:
           '${nextMatch.displayLabel} started on ${openCourt.displayLabel}.',
     );
@@ -493,6 +510,17 @@ class SessionController extends Notifier<SessionState> {
       waitCounts[memberId] = (waitCounts[memberId] ?? 0) + 1;
     }
     return waitCounts;
+  }
+
+  Map<String, int> _incrementGameEntryCounts(
+    Map<String, int> previousCounts,
+    Iterable<String> playerIds,
+  ) {
+    final gameEntryCounts = {...previousCounts};
+    for (final playerId in playerIds) {
+      gameEntryCounts[playerId] = (gameEntryCounts[playerId] ?? 0) + 1;
+    }
+    return gameEntryCounts;
   }
 
   List<String> _appendUnique(List<String> values, String value) {

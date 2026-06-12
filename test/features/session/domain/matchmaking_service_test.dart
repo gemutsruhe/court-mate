@@ -48,6 +48,28 @@ void main() {
       expect(result.proposals, isEmpty);
       expect(result.message, 'Need at least 4 queued players.');
     });
+
+    test('prioritizes players with fewer eligible game entries', () {
+      const service = MatchmakingService();
+      final state = SessionState.initial().copyWith(
+        startedMatchCount: 3,
+        courts: [CourtAssignment.empty(1)],
+        gameEntryCounts: const {
+          'member_1': 3,
+          'member_2': 3,
+          'member_3': 3,
+          'member_4': 3,
+        },
+      );
+
+      final result = service.generate(state);
+
+      expect(result.proposals, hasLength(1));
+      expect(
+        result.proposals.single.playerIds,
+        unorderedEquals(['member_5', 'member_6', 'member_7', 'member_8']),
+      );
+    });
   });
 
   group('SessionController', () {
@@ -82,6 +104,45 @@ void main() {
       expect(state.courts.first.status, CourtStatus.playing);
       expect(state.queueIds, containsAll(playerIds));
       expect(state.locationLabelFor(playerIds.first), 'Court 1');
+      for (final playerId in playerIds) {
+        expect(state.gameEntriesFor(playerId), 1);
+      }
+      expect(state.gameEntriesFor('member_5'), 0);
+
+      controller.startCourt('court_1');
+      final replayState = container.read(sessionControllerProvider);
+      for (final playerId in playerIds) {
+        expect(replayState.gameEntriesFor(playerId), 1);
+      }
+      expect(replayState.lastMessage, 'Court 1 is already playing.');
+    });
+
+    test('tracks late join timing for fair game eligibility', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(sessionControllerProvider.notifier);
+
+      _assignDoublesCourt(controller, 'court_1', const [
+        'member_1',
+        'member_2',
+        'member_3',
+        'member_4',
+      ]);
+      controller.startCourt('court_1');
+      controller.addMember(
+        name: 'Late Player',
+        gender: MemberGender.male,
+        tierId: 'tier_1',
+      );
+      final state = container.read(sessionControllerProvider);
+      final lateMember = state.members.values.firstWhere(
+        (member) => member.name == 'Late Player',
+      );
+
+      expect(state.startedMatchCount, 1);
+      expect(lateMember.joinedAtStartedMatchCount, 1);
+      expect(state.eligibleGamesFor(lateMember.id), 0);
+      expect(state.fairnessProfileFor(lateMember.id).gameLabel, '0/0 games');
     });
 
     test('drafts current court players for the next available court', () {
@@ -198,6 +259,28 @@ void main() {
       expect(state.tiers.firstWhere((tier) => tier.name == 'Elite').rank, 4);
       expect(state.tiers.any((tier) => tier.id == 'tier_1'), isTrue);
       expect(state.lastMessage, 'Move members before deleting this tier.');
+    });
+  });
+
+  group('SessionState fairness priority', () {
+    test('sorts queue tiers and members by who needs a game sooner', () {
+      final state = SessionState.initial().copyWith(
+        startedMatchCount: 3,
+        gameEntryCounts: const {
+          'member_1': 3,
+          'member_2': 3,
+          'member_4': 2,
+          'member_5': 2,
+          'member_6': 2,
+          'member_7': 2,
+          'member_8': 2,
+        },
+        waitCounts: const {'member_3': 1},
+      );
+
+      expect(state.prioritySortedQueueTiers().first.id, 'tier_2');
+      expect(state.prioritySortedQueueIdsForTier('tier_2').first, 'member_3');
+      expect(state.fairnessProfileFor('member_3').priorityLabel, 'Needs game');
     });
   });
 }

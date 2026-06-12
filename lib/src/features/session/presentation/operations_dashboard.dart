@@ -210,7 +210,7 @@ class _QueueSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final tiers = [...state.tiers]..sort((a, b) => a.rank.compareTo(b.rank));
+    final tiers = state.prioritySortedQueueTiers();
 
     return DragTarget<String>(
       onWillAcceptWithDetails: (_) => true,
@@ -248,7 +248,7 @@ class _QueueSection extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Next-match queue by tier',
+                'Priority queue by tier',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -261,12 +261,7 @@ class _QueueSection extends StatelessWidget {
                     for (final tier in tiers)
                       _TierQueueGroup(
                         tier: tier,
-                        memberIds: state.queueIds
-                            .where(
-                              (memberId) =>
-                                  state.members[memberId]?.tierId == tier.id,
-                            )
-                            .toList(growable: false),
+                        memberIds: state.prioritySortedQueueIdsForTier(tier.id),
                         state: state,
                       ),
                   ],
@@ -322,11 +317,7 @@ class _TierQueueGroup extends StatelessWidget {
             children: [
               for (final memberId in memberIds)
                 if (state.members[memberId] != null)
-                  _PlayerChip(
-                    member: state.members[memberId]!,
-                    tierLabel: state.tierLabelFor(state.members[memberId]!),
-                    locationLabel: state.locationLabelFor(memberId),
-                  ),
+                  _PlayerChip(member: state.members[memberId]!),
             ],
           ),
         ],
@@ -392,13 +383,7 @@ class _DropSection extends StatelessWidget {
                   children: [
                     for (final memberId in memberIds)
                       if (state.members[memberId] != null)
-                        _PlayerChip(
-                          member: state.members[memberId]!,
-                          tierLabel: state.tierLabelFor(
-                            state.members[memberId]!,
-                          ),
-                          locationLabel: state.locationLabelFor(memberId),
-                        ),
+                        _PlayerChip(member: state.members[memberId]!),
                   ],
                 ),
             ],
@@ -692,6 +677,7 @@ class _CourtSlot extends StatelessWidget {
         final isHovering = candidateData.isNotEmpty;
         return Container(
           height: 88,
+          alignment: Alignment.center,
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: isHovering
@@ -711,11 +697,7 @@ class _CourtSlot extends StatelessWidget {
                     style: TextStyle(color: colorScheme.onSurfaceVariant),
                   ),
                 )
-              : _PlayerChip(
-                  member: member,
-                  tierLabel: state.tierLabelFor(member),
-                  locationLabel: state.locationLabelFor(member.id),
-                ),
+              : _PlayerChip(member: member, isEmphasized: true),
         );
       },
     );
@@ -723,58 +705,94 @@ class _CourtSlot extends StatelessWidget {
 }
 
 class _PlayerChip extends StatelessWidget {
-  const _PlayerChip({
-    required this.member,
-    required this.tierLabel,
-    required this.locationLabel,
-  });
+  const _PlayerChip({required this.member, this.isEmphasized = false});
 
   final Member member;
-  final String tierLabel;
-  final String locationLabel;
+  final bool isEmphasized;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final chip = Container(
-      constraints: const BoxConstraints(minWidth: 112),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: member.gender == MemberGender.male
-            ? colorScheme.primaryContainer
-            : colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            member.name,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '${member.gender.shortLabel} | $tierLabel | $locationLabel',
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-        ],
-      ),
-    );
+    final chip = _MemberBubble(member: member, isEmphasized: isEmphasized);
 
     return Draggable<String>(
       data: member.id,
-      feedback: Material(
-        color: Colors.transparent,
-        child: SizedBox(width: 160, child: chip),
-      ),
+      feedback: Material(color: Colors.transparent, child: chip),
       childWhenDragging: Opacity(opacity: 0.35, child: chip),
       child: chip,
     );
   }
+}
+
+class _MemberBubble extends StatelessWidget {
+  const _MemberBubble({
+    required this.member,
+    required this.isEmphasized,
+    this.size = 52,
+  });
+
+  final Member member;
+  final bool isEmphasized;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: member.name,
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: _memberBubbleBackground(member.gender, isEmphasized),
+          border: Border.all(
+            color: _memberBubbleBorder(member.gender, isEmphasized),
+          ),
+        ),
+        child: Text(
+          member.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: _memberBubbleText(member.gender, isEmphasized),
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            height: 1.05,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Color _memberBubbleBackground(MemberGender gender, bool isEmphasized) {
+  return switch ((gender, isEmphasized)) {
+    (MemberGender.male, true) => const Color(0xFF2563EB),
+    (MemberGender.male, false) => const Color(0xFFE0F2FE),
+    (MemberGender.female, true) => const Color(0xFFE11D48),
+    (MemberGender.female, false) => const Color(0xFFFFE4E6),
+  };
+}
+
+Color _memberBubbleBorder(MemberGender gender, bool isEmphasized) {
+  return switch ((gender, isEmphasized)) {
+    (MemberGender.male, true) => const Color(0xFF1D4ED8),
+    (MemberGender.male, false) => const Color(0xFF7DD3FC),
+    (MemberGender.female, true) => const Color(0xFFBE123C),
+    (MemberGender.female, false) => const Color(0xFFFDA4AF),
+  };
+}
+
+Color _memberBubbleText(MemberGender gender, bool isEmphasized) {
+  if (isEmphasized) {
+    return Colors.white;
+  }
+  return switch (gender) {
+    MemberGender.male => const Color(0xFF075985),
+    MemberGender.female => const Color(0xFF9F1239),
+  };
 }
 
 class _StatusPill extends StatelessWidget {
@@ -818,6 +836,7 @@ class _AnalyticsSummary extends StatelessWidget {
           Text('Fairness', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 10),
           _MetricRow(label: 'Completed matches', value: '${stats.matches}'),
+          _MetricRow(label: 'Game entries', value: '${stats.gameEntries}'),
           _MetricRow(label: 'Most games', value: stats.mostGamesLabel),
           _MetricRow(label: 'Most waits', value: stats.mostWaitsLabel),
           _MetricRow(label: 'Repeated pairs', value: '${stats.repeatedPairs}'),
@@ -873,23 +892,14 @@ class _MemberDirectory extends StatelessWidget {
         children: [
           Text('Members', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 10),
-          for (final member in members)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(member.name, overflow: TextOverflow.ellipsis),
-                  ),
-                  Text(
-                    '${member.gender.shortLabel} | '
-                    '${state.tierLabelFor(member)} | '
-                    '${state.locationLabelFor(member.id)}',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final member in members)
+                _MemberBubble(member: member, isEmphasized: false, size: 48),
+            ],
+          ),
         ],
       ),
     );
@@ -1122,6 +1132,7 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
 class _AnalyticsStats {
   const _AnalyticsStats({
     required this.matches,
+    required this.gameEntries,
     required this.mostGamesLabel,
     required this.mostWaitsLabel,
     required this.repeatedPairs,
@@ -1129,22 +1140,22 @@ class _AnalyticsStats {
   });
 
   factory _AnalyticsStats.fromState(SessionState state) {
-    final gamesByMember = <String, int>{};
     final pairCounts = <String, int>{};
 
     for (final match in state.completedMatches) {
-      for (final playerId in match.playerIds) {
-        gamesByMember[playerId] = (gamesByMember[playerId] ?? 0) + 1;
-      }
       _incrementPair(pairCounts, match.teamA);
       _incrementPair(pairCounts, match.teamB);
     }
 
-    final mostGames = _maxEntry(gamesByMember);
+    final mostGames = _maxEntry(state.gameEntryCounts);
     final mostWaits = _maxEntry(state.waitCounts);
 
     return _AnalyticsStats(
       matches: state.completedMatches.length,
+      gameEntries: state.gameEntryCounts.values.fold(
+        0,
+        (total, count) => total + count,
+      ),
       mostGamesLabel: _entryLabel(mostGames, state),
       mostWaitsLabel: _entryLabel(mostWaits, state),
       repeatedPairs: pairCounts.values.where((count) => count > 1).length,
@@ -1155,6 +1166,7 @@ class _AnalyticsStats {
   }
 
   final int matches;
+  final int gameEntries;
   final String mostGamesLabel;
   final String mostWaitsLabel;
   final int repeatedPairs;
